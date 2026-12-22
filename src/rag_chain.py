@@ -33,10 +33,10 @@ CRITICAL FORMATTING INSTRUCTIONS:
 --- GROUNDED ANSWER ---"""
 )
 
-# Ordered fastest/preferred first
+# Fastest / lightest model first
 CANDIDATE_MODELS = [
-    "gemini-3.5-flash",
     "gemini-3.1-flash-lite",
+    "gemini-3.5-flash",
 ]
 
 
@@ -72,12 +72,13 @@ def _extract_text(response) -> str:
 
 @st.cache_resource
 def get_llm(api_key: str, model_name: str):
-    """Caches the ChatGoogleGenerativeAI client so it isn't recreated on every query."""
+    """Caches the ChatGoogleGenerativeAI client with fail-fast timeout & zero retries."""
     return ChatGoogleGenerativeAI(
         model=model_name,
         google_api_key=api_key,
         temperature=0.2,
-        max_retries=1,
+        max_retries=0,
+        request_timeout=15,
     )
 
 
@@ -101,7 +102,7 @@ def generate_rag_answer(user_question: str, top_k: int = 3) -> dict:
 
     formatted_context = format_context(chunks)
 
-    # 2. Invoke cached LLM with minimal retries to avoid long fallback stalls
+    # 2. Invoke cached LLM with fail-fast timeout
     clean_answer = None
     last_error = None
     used_model = None
