@@ -22,7 +22,8 @@ else:
 # Ensure project root directory is in sys.path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-# Import backend module AFTER environment variable setup
+# Import backend modules AFTER environment variable setup
+from src.vector_store import get_collection
 from src.rag_chain import generate_rag_answer
 
 # Page Configuration
@@ -31,6 +32,10 @@ st.set_page_config(
     page_icon="🏥",
     layout="wide"
 )
+
+# Pre-warm embedding model & ChromaDB once at startup
+with st.spinner("Warming up search index..."):
+    get_collection()
 
 # Custom Header Styling
 st.markdown("""
