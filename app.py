@@ -4,9 +4,9 @@ import streamlit as st
 
 # 1. Fetch API Key from Streamlit Secrets or Environment
 api_key = (
-    st.secrets.get("GEMINI_API_KEY") 
-    or os.getenv("GEMINI_API_KEY") 
-    or st.secrets.get("GOOGLE_API_KEY") 
+    st.secrets.get("GEMINI_API_KEY")
+    or os.getenv("GEMINI_API_KEY")
+    or st.secrets.get("GOOGLE_API_KEY")
     or os.getenv("GOOGLE_API_KEY")
 )
 
@@ -15,11 +15,10 @@ if api_key and len(api_key.strip()) > 10:
     cleaned_key = api_key.strip().strip('"').strip("'")
     os.environ["GEMINI_API_KEY"] = cleaned_key
     os.environ["GOOGLE_API_KEY"] = cleaned_key
-    
-    # Optional debug message (displays masked key in sidebar for confirmation)
     st.sidebar.success(f"🔑 Key Loaded: `{cleaned_key[:6]}...{cleaned_key[-4:]}`")
 else:
     st.sidebar.error("❌ No valid GEMINI_API_KEY found!")
+
 # Ensure project root directory is in sys.path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
@@ -36,17 +35,17 @@ st.set_page_config(
 # Custom Header Styling
 st.markdown("""
     <style>
-    .main-header {
-        font-size: 2.2rem;
-        color: #1E88E5;
-        font-weight: 700;
-        margin-bottom: 0.2rem;
-    }
-    .sub-header {
-        font-size: 1.0rem;
-        color: #555555;
-        margin-bottom: 1.5rem;
-    }
+        .main-header {
+            font-size: 2.2rem;
+            color: #1E88E5;
+            font-weight: 700;
+            margin-bottom: 0.2rem;
+        }
+        .sub-header {
+            font-size: 1.0rem;
+            color: #555555;
+            margin-bottom: 1.5rem;
+        }
     </style>
 """, unsafe_allow_html=True)
 
@@ -74,7 +73,11 @@ selected_sample = st.sidebar.radio("Click to auto-fill a question:", ["None"] + 
 
 # Question Input Box
 default_query = selected_sample if selected_sample != "None" else ""
-user_question = st.text_input("Enter your question about India's Health Transformation:", value=default_query, placeholder="e.g. How many Jan Aushadhi Kendras are functional?")
+user_question = st.text_input(
+    "Enter your question about India's Health Transformation:",
+    value=default_query,
+    placeholder="e.g. How many Jan Aushadhi Kendras are functional?"
+)
 
 # Submit Button
 submit_button = st.button("🔍 Get Answer", type="primary")
@@ -86,32 +89,28 @@ if submit_button or (selected_sample != "None" and user_question):
     else:
         with st.spinner("Searching document & generating grounded answer..."):
             result = generate_rag_answer(user_question, top_k=top_k)
-            
-            # Extract plain text string from result["answer"]
-            answer_data = result["answer"]
-            clean_text = ""
 
-            if isinstance(answer_data, list):
-                # Extract text fields from content blocks
-                text_parts = [
-                    item["text"] for item in answer_data 
-                    if isinstance(item, dict) and "text" in item
-                ]
-                clean_text = "\n".join(text_parts) if text_parts else str(answer_data)
-            elif isinstance(answer_data, dict):
-                clean_text = answer_data.get("text", str(answer_data))
-            else:
-                clean_text = str(answer_data)
+        clean_text = str(result.get("answer", ""))
 
-            # Display Answer strictly as clean Markdown text
-            st.markdown("### 💬 Answer")
-            st.markdown(clean_text)
-            
-            # Display Source Chunks
-            st.markdown("---")
-            st.markdown(f"### 📄 Source Context Chunks Used ({len(result['source_chunks'])})")
-            
-            for idx, chunk in enumerate(result["source_chunks"], 1):
-                with st.expander(f"Chunk #{idx}: {chunk['title']} (ID: {chunk['chunk_id']})"):
-                    st.markdown(f"**Relevance Distance:** `{chunk['distance']:.4f}`")
-                    st.write(chunk["content"])
+        # Display Answer strictly as clean Markdown text
+        st.markdown("### 💬 Answer")
+        st.markdown(clean_text)
+
+        # Display timing & model diagnostics
+        timings = result.get("timings")
+        if timings:
+            st.caption(
+                f"⏱️ Retrieval: **{timings['retrieval_s']}s** | "
+                f"LLM: **{timings['llm_s']}s** | "
+                f"Total: **{timings['total_s']}s** | "
+                f"Model: `{result.get('model_used')}`"
+            )
+
+        # Display Source Chunks
+        st.markdown("---")
+        st.markdown(f"### 📄 Source Context Chunks Used ({len(result['source_chunks'])})")
+
+        for idx, chunk in enumerate(result["source_chunks"], 1):
+            with st.expander(f"Chunk #{idx}: {chunk['title']} (ID: {chunk['chunk_id']})"):
+                st.markdown(f"**Relevance Distance:** `{chunk['distance']:.4f}`")
+                st.write(chunk["content"])
