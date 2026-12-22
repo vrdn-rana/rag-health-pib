@@ -2,27 +2,46 @@ import os
 import json
 import chromadb
 from chromadb.utils import embedding_functions
+import streamlit as st
 
 # Paths and Constants
 CHUNKS_FILE = "data/chunks.json"
 CHROMA_DB_DIR = "data/chroma_db"
 COLLECTION_NAME = "pib_health_chunks"
 
-# 1. Initialize Open-Source Embedding Function (Local & Free)
-# Using all-MiniLM-L6-v2 model from Hugging Face
-embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
-    model_name="all-MiniLM-L6-v2"
-)
+
+def _get_embedding_fn():
+    """Creates the local SentenceTransformer embedding function."""
+    return embedding_functions.SentenceTransformerEmbeddingFunction(
+        model_name="all-MiniLM-L6-v2"
+    )
+
+
+@st.cache_resource
+def get_collection():
+    """
+    Loads the embedding model, ChromaDB client, and collection once per server
+    lifecycle and keeps them in memory across Streamlit reruns.
+    """
+    embedding_fn = _get_embedding_fn()
+    chroma_client = chromadb.PersistentClient(path=CHROMA_DB_DIR)
+    return chroma_client.get_collection(
+        name=COLLECTION_NAME,
+        embedding_function=embedding_fn
+    )
+
 
 def build_vector_database():
     """Reads chunks from data/chunks.json and populates ChromaDB."""
     if not os.path.exists(CHUNKS_FILE):
-        raise FileNotFoundError(f"Missing {CHUNKS_FILE}. Please run Step 1 (src/ingestion.py) first!")
+        raise FileNotFoundError(
+            f"Missing {CHUNKS_FILE}. Please run Step 1 (src/ingestion.py) first!"
+        )
 
-    # Read chunks generated in Step 1
     with open(CHUNKS_FILE, "r", encoding="utf-8") as f:
         chunks = json.load(f)
 
+    embedding_fn = _get_embedding_fn()
     print(f"[1/2] Connecting to ChromaDB at '{CHROMA_DB_DIR}'...")
     chroma_client = chromadb.PersistentClient(path=CHROMA_DB_DIR)
 
@@ -35,11 +54,11 @@ def build_vector_database():
     collection = chroma_client.create_collection(
         name=COLLECTION_NAME,
         embedding_function=embedding_fn,
-        metadata={"hnsw:space": "cosine"}  # Cosine similarity metric
+        metadata={"hnsw:space": "cosine"}
     )
 
     print(f"[2/2] Generating embeddings and inserting {len(chunks)} chunks...")
-    
+
     ids = []
     documents = []
     metadatas = []
@@ -52,7 +71,6 @@ def build_vector_database():
             "word_count": item["word_count"]
         })
 
-    # Add to ChromaDB vector store
     collection.add(
         ids=ids,
         documents=documents,
@@ -64,13 +82,10 @@ def build_vector_database():
 
 def search_similar_chunks(query: str, top_k: int = 3):
     """
-    Given a user query, computes query embedding and retrieves top_k similar chunks.
+    Given a user query, computes query embedding and retrieves top_k similar chunks
+    using the cached in-memory ChromaDB collection.
     """
-    chroma_client = chromadb.PersistentClient(path=CHROMA_DB_DIR)
-    collection = chroma_client.get_collection(
-        name=COLLECTION_NAME, 
-        embedding_function=embedding_fn
-    )
+    collection = get_collection()
 
     results = collection.query(
         query_texts=[query],
@@ -82,7 +97,7 @@ def search_similar_chunks(query: str, top_k: int = 3):
         retrieved_chunks.append({
             "chunk_id": results["ids"][0][idx],
             "title": results["metadatas"][0][idx]["title"],
-            "distance": results["distances"][0][idx],  # Cosine distance
+            "distance": results["distances"][0][idx],
             "content": results["documents"][0][idx]
         })
 
@@ -90,10 +105,8 @@ def search_similar_chunks(query: str, top_k: int = 3):
 
 
 if __name__ == "__main__":
-    # 1. Build the database
     build_vector_database()
 
-    # 2. Test semantic search with a sample question
     print("\n--- Testing Semantic Search ---")
     test_query = "What is Ayushman Bharat PM-JAY and its benefits?"
     print(f"Query: '{test_query}'\n")
